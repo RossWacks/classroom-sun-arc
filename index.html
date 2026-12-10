@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Two-Room Classroom Pavilion — from drawing to daylight</title>
+  <meta name="description" content="A prefabricated two-classroom pavilion, drawn, raised and walked through at eye height.">
+  <link rel="stylesheet" href="vendor/lenis.css">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.min.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="gl" aria-hidden="true"></canvas>
+
+  <div id="loader" role="status" aria-live="polite">
+    <div class="loader-inner">
+      <span class="eyebrow">SU-02 · Classroom Pavilion</span>
+      <span class="loader-label">Drafting the plan</span>
+      <span class="bar"><i></i></span>
+    </div>
+  </div>
+
+  <header class="top">
+    <a class="mark" href="#" aria-label="Classroom Pavilion, back to top">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 12 L29 8 L29 11 L3 15 Z"/><rect x="5" y="15" width="2.2" height="12"/><rect x="25" y="11.5" width="2.2" height="15.5"/><path d="M3 27 H29" /></svg>
+      <span>Classroom Pavilion</span>
+    </a>
+    <div class="right">
+      <span class="meta">Prefabricated timber · 2 classrooms · 96 seats</span>
+      <div class="toggles">
+        <button type="button" id="moodBtn" aria-pressed="false" title="Switch between late afternoon and night"><span class="ico" aria-hidden="true"></span>Night</button>
+        <button type="button" id="qualBtn" aria-pressed="true" title="High quality: reflections, ambient occlusion, bloom">HQ</button>
+      </div>
+    </div>
+  </header>
+
+  <aside class="titleblock" aria-hidden="true">
+    <div class="tb-row tb-head"><b>SU-02</b><span>Two-Room Classroom Pavilion</span></div>
+    <div class="tb-grid">
+      <div><small>Drawing</small>Ground floor plan</div>
+      <div><small>Scale</small>1:100</div>
+      <div><small>Cut</small>+1 200 FFL</div>
+      <div><small>Area</small>234 m² + 52 m²</div>
+    </div>
+  </aside>
+
+  <nav class="rail" aria-label="Chapters">
+    <span class="track"><span class="fill"></span></span>
+    <ol>
+      <li data-p="0"><button type="button">Plan</button></li>
+      <li data-p="0.06"><button type="button">Rise</button></li>
+      <li data-p="0.25"><button type="button">Arrive</button></li>
+      <li data-p="0.43"><button type="button">Room 1</button></li>
+      <li data-p="0.655"><button type="button">Room 2</button></li>
+    </ol>
+  </nav>
+
+  <div class="captions">
+    <section class="chapter hero" data-a="-1" data-b="0.045">
+      <span class="eyebrow">Ground floor plan · cut at 1.2 m</span>
+      <h1>A classroom,<br>drawn first.</h1>
+      <p>Two rooms, one veranda, ninety-six seats. This plan isn't a picture of the building. It's the building itself, sliced at 1.2&nbsp;metres and seen from straight above.</p>
+      <span class="hint"><i></i>Scroll to build it</span>
+    </section>
+    <section class="chapter" data-a="0.06" data-b="0.205">
+      <span class="eyebrow">01 · Section to volume</span>
+      <h2>The walls rise<br>out of the ink.</h2>
+      <p>The cut plane lifts and the lens opens. Clerestories, the mono-pitch roof and the glulam beams come up out of the same lines.</p>
+    </section>
+    <section class="chapter" data-a="0.255" data-b="0.4">
+      <span class="eyebrow">02 · Arrival</span>
+      <h2>Late afternoon<br>on the veranda.</h2>
+      <p>A 2.4&nbsp;m covered timber deck runs the full 21.66&nbsp;m frontage. Low sun comes in under the overhang and deep into both rooms.</p>
+    </section>
+    <section class="chapter" data-a="0.445" data-b="0.62">
+      <span class="eyebrow">03 · Classroom 1</span>
+      <h2>Big room,<br>long light.</h2>
+      <p>About 111&nbsp;m² for forty-eight learners. The ceiling rises from 3.0 to 3.7&nbsp;metres toward the glass, with plywood linings and a clerestory band.</p>
+    </section>
+    <section class="chapter" data-a="0.675" data-b="0.86">
+      <span class="eyebrow">04 · Classroom 2</span>
+      <h2>Through the<br>shared door.</h2>
+      <p>The mirror-image room, linked to the first by a door in the partition. Each room is still a drawing until you walk into it.</p>
+    </section>
+    <section class="chapter end" data-a="0.905" data-b="2">
+      <span class="eyebrow">SU-02 · Prefabricated classroom</span>
+      <h2>Built in weeks.<br>Used for decades.</h2>
+      <p>Timber frame, fibre-cement skin, adjustable steel feet. Two classrooms that go up in weeks and are full of light for decades.</p>
+    </section>
+  </div>
+
+  <main id="track" aria-hidden="true"></main>
+
+  <script src="vendor/gsap.min.js"></script>
+  <script src="vendor/ScrollTrigger.min.js"></script>
+  <script src="vendor/lenis.min.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
