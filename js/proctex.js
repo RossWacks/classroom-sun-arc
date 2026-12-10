@@ -163,17 +163,17 @@ export function nightSky(moonDir, W = 2048, H = 1024) {
     }
   }
   // stars
-  for (let k = 0; k < 6500; k++) {
+  for (let k = 0; k < Math.round(6500 * W / 2048); k++) {
     const i = Math.floor(r() * W), v = 0.5 + Math.asin(r()) / Math.PI; // uniform over the upper hemisphere
     const j = Math.floor(v * H);
     const el = (v - 0.5) * Math.PI;
     if (el < 0.03) continue;
-    const b = (0.02 + Math.pow(r(), 9) * 2.2) * Math.min(1, el * 8);
+    const b = (0.015 + Math.pow(r(), 10) * 1.1) * Math.min(1, el * 8);
     const tint = r();
     const cr = tint < 0.2 ? 1.0 : tint > 0.8 ? 0.8 : 0.95, cb = tint < 0.2 ? 0.75 : tint > 0.8 ? 1.1 : 1.0;
     const o = (j * W + i) * 3;
     px[o] += b * cr; px[o + 1] += b * 0.95; px[o + 2] += b * cb;
-    if (b > 0.5) { // the brightest bleed into their neighbours
+    if (b > 0.7) { // the brightest bleed into their neighbours
       for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const q = (((j + dj + H) % H) * W + ((i + di + W) % W)) * 3;
         px[q] += b * 0.25 * cr; px[q + 1] += b * 0.24; px[q + 2] += b * 0.25 * cb;
@@ -183,7 +183,7 @@ export function nightSky(moonDir, W = 2048, H = 1024) {
   // moon: disc + halo, placed where the moonlight comes from
   const mu = Math.atan2(moonDir.z, moonDir.x) / (Math.PI * 2) + 0.5;
   const mv = Math.asin(moonDir.y) / Math.PI + 0.5;
-  const ci = mu * W, cj = mv * H, rad = 0.0105, haloR = 0.35;
+  const ci = mu * W, cj = mv * H, rad = Math.max(0.0105, 2.2 * Math.PI / H), haloR = 0.35;
   const span = Math.ceil(haloR / Math.PI * H) + 2;
   const md = moonDir.clone().normalize(), dir = new THREE.Vector3();
   const mn = makeNoise(16, 41);

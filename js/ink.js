@@ -33,6 +33,12 @@ export const inkUniforms = {
   tMirror: { value: null },
   uMirrorMatrix: { value: new THREE.Matrix4() },
   uMirrorK: { value: 0.0 },
+  // Cheap analytic electric light (instead of real lights, which every pixel would pay for):
+  // classroom pendants (x, y, z, length) and veranda downlights (x, y, z, -), with their colour x intensity.
+  uLamps: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -100, 0, 0)) },
+  uLampColor: { value: new THREE.Vector3(0, 0, 0) },
+  uDowns: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -100, 0, 0)) },
+  uDownColor: { value: new THREE.Vector3(0, 0, 0) },
 };
 
 // Display (sRGB) colours of the drawing. post.js converts them when the image is tone mapped later.
@@ -49,6 +55,10 @@ uniform vec3 uBounce;
 uniform float uInteriorEnv;
 uniform float uBounceGlass;
 uniform float uGlassBase;
+uniform vec4 uLamps[8];
+uniform vec3 uLampColor;
+uniform vec4 uDowns[4];
+uniform vec3 uDownColor;
 #ifdef INK_MIRROR
 uniform sampler2D tMirror;
 uniform mat4 uMirrorMatrix;
@@ -147,13 +157,40 @@ export function inkify(mat, opts = {}) {
       reflectedLight.indirectSpecular *= mix(1.0, 0.45, inside);
     #endif
     reflectedLight.indirectDiffuse += BRDF_Lambert(diffuseColor.rgb) * uBounce * k * 3.14159;
+
+    // Electric light. Pendants light only their own room (rooms split at x = 0);
+    // downlights only outside. Mostly down, a little up onto the ceiling.
+    vec3 gN = normalize(vWNrm);
+    if (inside > 0.5 && dot(uLampColor, vec3(1.0)) > 0.0) {
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 8; i++) {
+        vec4 L = uLamps[i];
+        if (L.x * vWPos.x < 0.0) continue;
+        vec3 d = vec3(clamp(vWPos.x, L.x - L.w * 0.5, L.x + L.w * 0.5), L.y, L.z) - vWPos;
+        float r2 = max(dot(d, d), 1e-4);
+        vec3 l = d * inversesqrt(r2);
+        float emit = max(l.y, 0.0) + 0.3 * max(-l.y, 0.0);
+        acc += vec3(max(dot(gN, l), 0.0) * emit / (r2 + 0.3));
+      }
+      reflectedLight.directDiffuse += BRDF_Lambert(diffuseColor.rgb) * uLampColor * acc;
+    }
+    if (inside < 0.5 && dot(uDownColor, vec3(1.0)) > 0.0) {
+      float acc = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec3 d = uDowns[i].xyz - vWPos;
+        float r2 = max(dot(d, d), 1e-4);
+        vec3 l = d * inversesqrt(r2);
+        acc += max(dot(gN, l), 0.0) * smoothstep(0.3, 0.85, l.y) / (r2 + 0.2);
+      }
+      reflectedLight.directDiffuse += BRDF_Lambert(diffuseColor.rgb) * uDownColor * acc;
+    }
   }
   #endif`)
       .replace('#include <premultiplied_alpha_fragment>', `#ifdef INK_GLASS
   {
     // Glass: reflections are added in full; what is behind is hidden only by the Fresnel share.
     vec3 gv = normalize(cameraPosition - vWPos);
-    float gc = abs(dot(normalize(vWNrm), gv));
+    float gc = clamp(abs(dot(normalize(vWNrm), gv)), 0.0, 1.0);
     gl_FragColor.a = clamp(uGlassBase + 0.04 + 0.96 * pow(1.0 - gc, 5.0), 0.0, 1.0);
   }
   #else

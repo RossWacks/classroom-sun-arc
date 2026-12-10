@@ -2,7 +2,6 @@
 // blended by one value, `night` (0 = late afternoon, 1 = night). The sky and its reflections
 // swap at the midpoint, under a short dip in sky and reflection brightness.
 import * as THREE from 'three';
-import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { FITTINGS } from './building.js';
 import { inkUniforms } from './ink.js';
 import { nightSky } from './proctex.js';
@@ -16,7 +15,7 @@ export const MOODS = {
     envI: 0.6, bgI: 0.85,
     fog: C(0xdcd3c4), fogNear: 30, fogFar: 190,
     bounce: new THREE.Vector3(1.0, 0.8, 0.6).multiplyScalar(0.55), bounceGlass: 1, interiorEnv: 0.4,
-    lampEmissive: 1.4, pendantI: 3.0, downI: 0.0,
+    lampEmissive: 1.4, pendantI: 0.6, downI: 0.0,
     glassBase: 0.05,
     bloom: 0.07, vignette: 0.22, ao: 0.85,
   },
@@ -26,33 +25,18 @@ export const MOODS = {
     envI: 1.0, bgI: 1.0,
     fog: C(0x0b1120), fogNear: 26, fogFar: 170,
     bounce: new THREE.Vector3(1.0, 0.74, 0.5).multiplyScalar(0.2), bounceGlass: 0, interiorEnv: 0.12,
-    lampEmissive: 7.0, pendantI: 22.0, downI: 9.0,
+    lampEmissive: 7.0, pendantI: 5.5, downI: 11.0,
     glassBase: 0.03,
     bloom: 0.2, vignette: 0.32, ao: 0.9,
   },
 };
 
 export function makeLighting({ scene, sun, hemi, sunDir, mats }) {
-  RectAreaLightUniformsLib.init();
-  const group = new THREE.Group();
-  group.name = 'night-lights';
-
-  // Linear pendants: one rectangular area light under each fitting, facing down.
-  const pendants = FITTINGS.pendants.map(([x, y, z, len]) => {
-    const l = new THREE.RectAreaLight(0xffe0bd, 0, len - 0.05, 0.11);
-    l.position.set(x, y - 0.005, z);
-    l.lookAt(x, y - 5, z);
-    group.add(l);
-    return l;
-  });
-  // Veranda downlights: small point lights just under the soffit.
-  const downs = FITTINGS.downlights.map(([x, y, z]) => {
-    const l = new THREE.PointLight(0xffcf9a, 0, 9, 2);
-    l.position.set(x, y - 0.06, z);
-    group.add(l);
-    return l;
-  });
-  scene.add(group);
+  // Electric light is computed in the material shader (ink.js), not by real lights:
+  // real lights would cost every pixel in the scene, day and night.
+  FITTINGS.pendants.forEach(([x, y, z, len], i) => inkUniforms.uLamps.value[i].set(x, y - 0.02, z, len - 0.1));
+  FITTINGS.downlights.forEach(([x, y, z], i) => inkUniforms.uDowns.value[i].set(x, y - 0.02, z, 0));
+  const lampTint = new THREE.Vector3(1.0, 0.86, 0.7), downTint = new THREE.Vector3(1.0, 0.8, 0.58);
 
   let daySky = null, dayEnv = null, dayRot = new THREE.Euler();
   let nightSkyTex = null, nightEnv = null;
@@ -88,9 +72,8 @@ export function makeLighting({ scene, sun, hemi, sunDir, mats }) {
       inkUniforms.uInteriorEnv.value = L(D.interiorEnv, N.interiorEnv);
       inkUniforms.uGlassBase.value = L(D.glassBase, N.glassBase);
       mats.lamp.emissiveIntensity = L(D.lampEmissive, N.lampEmissive);
-      const pI = L(D.pendantI, N.pendantI), dI = L(D.downI, N.downI);
-      pendants.forEach((l) => { l.intensity = pI; });
-      downs.forEach((l) => { l.intensity = dI; });
+      inkUniforms.uLampColor.value.copy(lampTint).multiplyScalar(L(D.pendantI, N.pendantI));
+      inkUniforms.uDownColor.value.copy(downTint).multiplyScalar(L(D.downI, N.downI));
 
       // Sky + reflections: swap at the midpoint, dipping through dusk.
       const dip = Math.min(1, Math.abs(n - 0.5) * 2.6);

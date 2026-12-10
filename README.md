@@ -9,6 +9,17 @@ No build step. From this folder:
     python serve.py          # http://localhost:8000  (no-cache, so edits always show)
     # or: python -m http.server 8000
 
+## Night mode and quality
+- **Night** (header button, remembered): moonlight, a procedural star sky, the classroom pendants and
+  veranda downlights. Electric light is computed in the material shader (`js/ink.js`), not with real
+  lights, so it costs almost nothing.
+- **HQ** (header button, remembered): HDR pipeline with 4x MSAA, ambient occlusion, bloom and a
+  vignette (`js/post.js`), plus real floor reflections (`js/mirror.js`). On by default only on
+  dedicated GPUs.
+- Performance: the shadow map is drawn once, frames are only rendered when something changes, and the
+  render resolution drops automatically when frames are slow (HQ switches itself off if that is not enough).
+- URL options: `?night=1`, `?q=low` / `?q=high`, `?res=0.7` (fixed render scale), `?dbg=ao` (AO buffer).
+
 ## What happens on scroll
 1. **Plan**: the real 3D model, clipped by a plane 1.2 m above the floor and seen straight down through a
    ~1° lens (near-orthographic). Cut walls show as solid black poché; desks, chairs, steps are the
@@ -25,7 +36,11 @@ No build step. From this folder:
 - `index.html`, `css/style.css`: page, captions, chapter rail, title block
 - `js/main.js`: renderer, light, camera choreography, scroll (GSAP ScrollTrigger + Lenis)
 - `js/building.js`: procedural pavilion + furniture (positions read off the reference plan)
-- `js/ink.js`: shader patch that turns every material into ink/paper until revealed, plus interior bounce light
+- `js/ink.js`: shader patch that turns every material into ink/paper until revealed, plus interior bounce light,
+  electric light, glass Fresnel and the floor reflection lookup
+- `js/lighting.js`: day / night rig
+- `js/post.js`, `js/mirror.js`: HQ image pipeline and floor reflections
+- `js/proctex.js`: procedural cladding, roof and night-sky textures
 - `js/annotations.js`: plan annotations (canvas)
 - `js/dims.js`: dimensions
 - Debug: `?p=0.5` freezes the page at a scroll progress (0–1).
@@ -46,7 +61,6 @@ Textures and HDRI: Poly Haven, CC0 (public domain). 1k JPG maps downloaded into 
 - Ceiling, glulam, desks, shelves: oak_veneer_01, https://polyhaven.com/a/oak_veneer_01
 - Veranda deck: hinoki_planks, https://polyhaven.com/a/hinoki_planks
 - Ground: red_dirt_mud_01, https://polyhaven.com/a/red_dirt_mud_01
-- Cladding normal/roughness: painted_plaster_wall, https://polyhaven.com/a/painted_plaster_wall
 - Sky + lighting: qwantani_late_afternoon_puresky (1k HDR), https://polyhaven.com/a/qwantani_late_afternoon_puresky
 
-The leaf texture is generated procedurally at runtime.
+The leaf, cladding, roof and night-sky textures are generated procedurally at runtime.

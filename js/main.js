@@ -16,14 +16,28 @@ const isMobile = matchMedia('(max-width: 760px), (pointer: coarse)').matches;
 const qs = new URLSearchParams(location.search);
 const store = (() => { try { return window.localStorage; } catch { return null; } })();
 
-// Quality: "high" = HDR post pipeline (MSAA, AO, bloom, vignette) + floor reflections.
-// ?q=low / ?q=high override; otherwise the last choice made with the HQ button.
-let HQ = qs.has('q') ? qs.get('q') !== 'low' : (store?.getItem('pav-q') ?? (isMobile ? 'low' : 'high')) === 'high';
-const dprFor = (hq) => Math.min(devicePixelRatio, hq ? 1.5 : (isMobile ? 1.5 : 1.75));
-
 // ---------------------------------------------------------------- renderer
 const canvas = document.getElementById('gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// (?dbg=keep keeps the drawn frame, for headless screenshots of very slow software renders)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: qs.get('dbg') === 'keep' });
+
+// GPU tier from the driver string: 0 = software, 1 = integrated / unknown, 2 = dedicated.
+const gpuName = (() => {
+  const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+  return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+})();
+const gpuTier = /swiftshader|llvmpipe|software|basic render|microsoft basic/i.test(gpuName) ? 0
+  : /nvidia|geforce|quadro|rtx|gtx|radeon rx|radeon pro|radeon \d{3,4}m?\b|arc\(tm\) a|arc a\d|apple m\d (pro|max|ultra)/i.test(gpuName) ? 2 : 1;
+
+// Quality: "high" = HDR post pipeline (MSAA, AO, bloom, vignette) + floor reflections.
+// On by default only on dedicated GPUs; ?q=low / ?q=high or the HQ button override.
+let HQ = qs.has('q') ? qs.get('q') !== 'low'
+  : store?.getItem('pav-quality') ? store.getItem('pav-quality') === 'high'
+  : gpuTier >= 2 && !isMobile;
+// Resolution: a base pixel ratio, scaled down automatically when frames run slow (see tick).
+const dprBase = (hq) => Math.min(devicePixelRatio, hq ? 1.5 : (gpuTier >= 2 ? 1.75 : 1.25));
+let resScale = 1;
+const dprFor = (hq) => Math.max(0.5, dprBase(hq) * resScale);
 renderer.setPixelRatio(dprFor(HQ));
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -31,6 +45,10 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.95;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Nothing that casts a shadow ever moves, and the sun is fixed: draw the shadow map once
+// (again after loading), not every frame. (The plan cut plane does not apply to shadows.)
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 const cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), BUILD.CUT);
 renderer.clippingPlanes = [cutPlane];
 
@@ -50,7 +68,7 @@ sunTarget.position.set(0, 1.5, 1.5);
 sun.position.copy(sunTarget.position).addScaledVector(sunDir, 140);
 sun.target = sunTarget;
 sun.castShadow = true;
-sun.shadow.mapSize.set(isMobile ? 2048 : 4096, isMobile ? 2048 : 4096);
+sun.shadow.mapSize.setScalar(gpuTier >= 2 && !isMobile ? 4096 : 2048);
 sun.shadow.camera.near = 100; sun.shadow.camera.far = 190;
 sun.shadow.bias = -0.00012; sun.shadow.normalBias = 0.025;
 sun.shadow.radius = 3;
@@ -74,7 +92,10 @@ scene.background = paperColor.clone();
 const loader = document.getElementById('loader');
 const bar = loader.querySelector('.bar i');
 const manager = new THREE.LoadingManager();
-manager.onProgress = (_u, done, total) => { bar.style.transform = `scaleX(${done / total})`; };
+manager.onProgress = (_u, done, total) => { bar.style.transform = `scaleX(${done / total})`; invalidate(); };
+// Render on demand: only when something on screen changed (plus a few frames to settle).
+let dirty = 4;
+function invalidate(n = 3) { dirty = Math.max(dirty, n); }
 const texLoader = new THREE.TextureLoader(manager);
 const maxAniso = renderer.capabilities.getMaxAnisotropy();
 const loadTex = (path, srgb) => {
@@ -151,10 +172,16 @@ function setNight(on, instant = false) {
   if (on) rig.makeNight(pmrem);
   store?.setItem('pav-night', on ? '1' : '0');
   document.body.classList.toggle('night', on);
+  // captions with a night version swap their wording
+  document.querySelectorAll('[data-night]').forEach((el) => {
+    if (el.dataset.day == null) el.dataset.day = el.innerHTML;
+    el.innerHTML = on ? el.dataset.night : el.dataset.day;
+  });
   moodBtn.setAttribute('aria-pressed', String(on));
   gsap.killTweensOf(rig.state);
   if (instant) rig.apply(on ? 1 : 0);
-  else gsap.to(rig.state, { night: on ? 1 : 0, duration: 1.8, ease: 'power2.inOut', onUpdate: () => rig.apply(rig.state.night) });
+  else gsap.to(rig.state, { night: on ? 1 : 0, duration: 1.8, ease: 'power2.inOut', onUpdate: () => { rig.apply(rig.state.night); invalidate(); } });
+  invalidate();
 }
 moodBtn.addEventListener('click', () => setNight(!nightOn));
 
@@ -182,32 +209,24 @@ function setInkOutput(hdr) {
   dome.material.color.copy(paperBg);
 }
 
-function setQuality(hq) {
+function setQuality(hq, save = false) {
   HQ = hq;
-  store?.setItem('pav-q', hq ? 'high' : 'low');
+  if (save) store?.setItem('pav-quality', hq ? 'high' : 'low');
   qualBtn.setAttribute('aria-pressed', String(hq));
   if (hq && !post) {
     post = makePost(renderer, scene, camera);
-    mirror = makeFloorMirror(renderer, scene, { y: BUILD.F, hide: [floorMesh], uniforms: inkUniforms });
+    // the reflection never sees the ground or the trees outside: leave them out of that render
+    const hide = ['floor', 'ground', 'leaves', 'bark'].map((n) => building.getObjectByName(n)).filter(Boolean);
+    mirror = makeFloorMirror(renderer, scene, { y: BUILD.F, hide, uniforms: inkUniforms, scale: 0.4 });
   }
   if (!hq) inkUniforms.uMirrorK.value = 0;
   renderer.setPixelRatio(dprFor(hq));
   setInkOutput(hq);
   resize();
 }
-qualBtn.addEventListener('click', () => setQuality(!HQ));
+qualBtn.addEventListener('click', () => setQuality(!HQ, true));
 // Debug views: ?dbg=ao shows the ambient-occlusion buffer.
 const dbg = qs.get('dbg');
-if (dbg === 'stat') {
-  window.__errs = [];
-  addEventListener('error', (e) => window.__errs.push(String(e.message)));
-  setInterval(() => {
-    const gl = renderer.getContext();
-    let el = document.getElementById('dbgStat');
-    if (!el) { el = document.createElement('pre'); el.id = 'dbgStat'; el.style.cssText = 'position:fixed;left:8px;top:60px;z-index:99;background:#fff;color:#000;font:12px monospace;padding:4px;white-space:pre-wrap;max-width:60vw'; document.body.appendChild(el); }
-    el.textContent = JSON.stringify({ f: window.__frame, err: window.__errs.slice(0, 3), gl: gl.getError(), lost: gl.isContextLost(), ready: window.__readyAt, bg: scene.background && (scene.background.isTexture ? 'tex' : 'col'), env: !!scene.environment, night: rig.state.night, bgI: scene.backgroundIntensity, dome: dome.visible && dome.material.opacity.toFixed(2) });
-  }, 400);
-}
 
 // ---------------------------------------------------------------- choreography
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -407,6 +426,7 @@ function resize() {
   pathCache = null;
   if (post) post.setSize(w, h, renderer.getPixelRatio());
   if (mirror) mirror.setSize();
+  invalidate();
 }
 addEventListener('resize', resize);
 setQuality(HQ);
@@ -425,16 +445,48 @@ manager.onLoad = () => {
   renderer.setRenderTarget(null);
   window.__compileMs = Math.round(performance.now() - tc);
   window.__readyAt = Math.round(performance.now());
+  renderer.shadowMap.needsUpdate = true;
+  invalidate();
   loader.classList.add('done');
   document.body.classList.add('ready');
   // Prepare the night sky in the background so the first switch is instant.
   setTimeout(() => rig.makeNight(pmrem), 1200);
 };
 
+// Adaptive resolution: watch the time between rendered frames while the page is moving and
+// lower the pixel ratio when it is too slow (raise it again, more cautiously, when there is room).
+// If even the lowest step is too slow in HQ, fall back to the standard pipeline.
+let lastFrameT = 0, frameEma = 16, streak = 0, evalAt = 0;
+function adaptResolution(now) {
+  if (streak > 1) frameEma += (now - lastFrameT - frameEma) * 0.08;
+  lastFrameT = now; streak++;
+  if (streak < 40 || now < evalAt || qs.has('res')) return;
+  let changed = false;
+  if (frameEma > 28) {
+    if (resScale > 0.6) { resScale = Math.max(0.55, resScale - 0.15); changed = true; }
+    else if (HQ && !store?.getItem('pav-quality') && !qs.has('q')) { setQuality(false); resScale = 0.85; changed = true; }
+    evalAt = now + 1500;
+  } else if (frameEma < 18 && resScale < 1) {
+    resScale = Math.min(1, resScale + 0.1); changed = true;
+    evalAt = now + 5000;
+  }
+  if (changed) {
+    renderer.setPixelRatio(dprFor(HQ)); resize();
+    frameEma = 16; streak = 0;
+    qualBtn.title = `High quality: reflections, ambient occlusion, bloom (render scale ${Math.round(resScale * 100)}%)`;
+  }
+}
+if (qs.has('res')) { resScale = Math.min(1, Math.max(0.3, parseFloat(qs.get('res')) || 1)); renderer.setPixelRatio(dprFor(HQ)); resize(); }
+
+let lastShown = NaN;
 function tick() {
   const target = forced ?? progress;
   shown += (target - shown) * (forced != null ? 1 : 0.12);
   if (Math.abs(target - shown) < 1e-5) shown = target;
+  if (shown !== lastShown) { lastShown = shown; invalidate(); }
+  if (dirty <= 0) { streak = 0; return; }
+  dirty--;
+  adaptResolution(performance.now());
   applyState(shown);
   if (post && HQ) {
     camera.updateMatrixWorld();
@@ -444,6 +496,27 @@ function tick() {
     renderer.render(scene, camera);
   }
   window.__frame = (window.__frame || 0) + 1;
+  if (dbg === 'stat' && window.__frame % 5 === 0) debugStat();
+}
+// ?dbg=stat: pixel probes through the pipeline, for diagnosing blank frames.
+function debugStat() {
+  const gl = renderer.getContext();
+  const out = { f: window.__frame, err: gl.getError(), lost: gl.isContextLost(), HQ, n: rig.state.night.toFixed(2) };
+  const px = new Uint8Array(4);
+  gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  out.canvas = [...px];
+  if (post && HQ) {
+    const h = new Uint16Array(4), f = THREE.DataUtils.fromHalfFloat;
+    for (const [k, rt] of [['c1', post.composer.renderTarget1], ['c2', post.composer.renderTarget2]]) {
+      renderer.readRenderTargetPixels(rt, rt.width >> 1, rt.height >> 2, 1, 1, h);
+      out[k] = [...h].map((v) => +f(v).toFixed(3));
+    }
+    out.passes = post.composer.passes.map((p) => (p.enabled ? 1 : 0)).join('');
+    out.bloom = [post.bloom.strength.toFixed(2), post.bloom.threshold.toFixed(2)];
+  }
+  let el = document.getElementById('dbgStat');
+  if (!el) { el = document.createElement('pre'); el.id = 'dbgStat'; el.style.cssText = 'position:fixed;left:8px;top:60px;z-index:99;background:#fff;color:#000;font:13px monospace;padding:6px;white-space:pre-wrap;max-width:70vw'; document.body.appendChild(el); }
+  el.textContent = JSON.stringify(out, null, 1);
 }
 gsap.ticker.add(tick);
 

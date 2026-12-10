@@ -9,7 +9,6 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { CopyShader } from 'three/addons/shaders/CopyShader.js';
 
 // ---- ACES (three.js r170 ACESFilmicToneMapping), forwards and backwards ----
 const IN = new THREE.Matrix3().set(0.59719, 0.35458, 0.04823, 0.07600, 0.90834, 0.01566, 0.02840, 0.13383, 0.83777);
@@ -38,6 +37,21 @@ export function hexToPreTonemap(hex, exposure) {
   return acesInverse(new THREE.Vector3(c.r, c.g, c.b), exposure);
 }
 
+// First pass: copy the resolved scene in and scrub any NaN/Inf a driver may produce,
+// so one bad pixel can never be smeared over the whole frame by the bloom blur.
+const SafeCopyShader = {
+  uniforms: { tSrc: { value: null } },
+  vertexShader: /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D tSrc; varying vec2 vUv;
+    void main(){
+      vec4 c = texture2D(tSrc, vUv);
+      bvec4 bad = isnan(c);
+      if (bad.x || bad.y || bad.z || bad.w || any(isinf(c.rgb))) c = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = vec4(clamp(c.rgb, 0.0, 6.0e4), 1.0);
+    }`,
+};
+
 const GradeShader = {
   uniforms: { tDiffuse: { value: null }, uVignette: { value: 0 }, uAspect: { value: 1 } },
   vertexShader: /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -59,14 +73,14 @@ export function makePost(renderer, scene, camera) {
   });
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType }));
 
-  const copy = new ShaderPass(CopyShader, 'tNone');
-  copy.uniforms.tDiffuse.value = sceneRT.texture;
+  const copy = new ShaderPass(SafeCopyShader, 'tNone');
+  copy.uniforms.tSrc.value = sceneRT.texture;
   composer.addPass(copy);
 
   const gtao = new GTAOPass(scene, camera, 4, 4);
   gtao.setGBuffer(sceneRT.depthTexture); // reuse the real depth (alpha-tested leaves, clip plane and all)
-  gtao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0, screenSpaceRadius: false });
-  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+  gtao.updateGtaoMaterial({ radius: 0.55, distanceExponent: 1.6, thickness: 1.2, scale: 1.0, samples: 8, distanceFallOff: 1.0, screenSpaceRadius: false });
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 8 });
   composer.addPass(gtao);
 
   const grade = new ShaderPass(GradeShader);
